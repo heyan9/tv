@@ -2,7 +2,7 @@
 const { app } = require('electron');
 const fs = require('fs');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-module.exports = async (win, getPanel, showTV) => {
+module.exports = async (win, getPanel, showTV, go) => {
   const press = (w, keyCode) => w.webContents.sendInputEvent({ type: 'keyDown', keyCode });
   let minimized = false;
   const real = win.minimize.bind(win);
@@ -18,9 +18,12 @@ module.exports = async (win, getPanel, showTV) => {
     const qr = panel && await panel.webContents.executeJavaScript(`document.querySelector('#q').src.startsWith('data:image')`);
     if (panel) fs.writeFileSync('panel.png', (await panel.webContents.capturePage()).toPNG());
     press(win, 'Escape'); await wait(500);
-    const paused = win.webContents.isAudioMuted();
+    const paused = win.webContents.isAudioMuted(), closed = !getPanel();
     showTV(); await wait(500);
-    const result = { splashGone, autoShow, autoHide, paused, resumed: !win.webContents.isAudioMuted(), fill: !!fill, qr: !!qr, escMinimize: minimized, panelClosed: !getPanel() };
+    go('data:'); go(win.webContents.getURL() + '?2'); await wait(2000);
+    press(win, 'Space'); await wait(1000);
+    const switched = win.webContents.getURL().endsWith('?2') && !!getPanel();
+    const result = { switched, splashGone, autoShow, autoHide, paused, resumed: !win.webContents.isAudioMuted(), fill: !!fill, qr: !!qr, escMinimize: minimized, panelClosed: closed };
     console.log('SMOKE', JSON.stringify(result));
     app.exit(Object.values(result).every(Boolean) ? 0 : 1);
   } catch (e) { console.error(e); app.exit(1); }

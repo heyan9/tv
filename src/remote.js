@@ -8,7 +8,7 @@ const { KEYS, BTN } = require('./input');
 
 const num = (v, max) => Math.max(-max, Math.min(max, Math.round(Number(v)) || 0));
 
-function start({ input, onText, onShow, port = 8913 }) {
+function start({ input, onText, onShow, onGo, onCmd, sites = [], port = 8913 }) {
   const token = crypto.randomBytes(12).toString('hex');
   const page = fs.readFileSync(path.join(__dirname, 'phone.html'));
   const server = http.createServer((req, res) => {
@@ -19,6 +19,7 @@ function start({ input, onText, onShow, port = 8913 }) {
   server.on('upgrade', (req, sock, head) => {
     if (new URL(req.url, 'http://x').searchParams.get('t') !== token) return sock.destroy();
     wss.handleUpgrade(req, sock, head, (ws) => {
+      ws.send(JSON.stringify({ sites: sites.map((s) => s[0]) }));
       const held = new Set();
       ws.on('message', (raw) => {
         try {
@@ -31,6 +32,9 @@ function start({ input, onText, onShow, port = 8913 }) {
           } else if (m.a === 'key' && Object.hasOwn(KEYS, m.k)) input.key(m.k);
           else if (m.a === 'text' && typeof m.s === 'string') onText(m.s.slice(0, 2000));
           else if (m.a === 'show') onShow();
+          else if (m.a === 'site' && sites[m.i]) onGo(sites[m.i][1]);
+          else if (m.a === 'url' && /^https?:\/\//i.test(m.s)) onGo(m.s);
+          else if (m.a === 'cmd' && ['back', 'reload', 'play'].includes(m.k)) onCmd(m.k);
         } catch (e) { console.error(e.message); }
       });
       ws.on('close', () => held.forEach((b) => input.button(b, false))); // 断线时松开按键

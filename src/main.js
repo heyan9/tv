@@ -4,13 +4,15 @@ const path = require('path');
 const QRCode = require('qrcode');
 const remote = require('./remote');
 const firewall = require('./firewall');
+const sites = require('./sites');
 
 const URL_TV = process.env.TV_URL || 'https://tv.cctv.com/live/cctv13/';
 const input = require('./input').create();
 const loginOpts = { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: [] };
-let win, panel, server, autoTimer, hidden = false;
+let win, panel, server, autoTimer, hidden = false, current = URL_TV;
 const T = process.env.SMOKE ? { show: 6000, keep: 3000 } : { show: 60000, keep: 30000 };
 
+app.userAgentFallback = app.userAgentFallback.replace(/ (Electron|CCTV13|cctv13-tv)\/\S+/gi, '');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // 把页面里最大的视频/画布所在的播放器铺满窗口
@@ -45,21 +47,47 @@ function keys(w) {
     if (k.key === 'Escape') hideTV(); else togglePanel();
   });
 }
-function togglePanel(auto) {
-  if (panel) return panel.close();
-  panel = new BrowserWindow({ parent: win, width: 400, height: 580, show: false, frame: false, transparent: true, resizable: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
-  keys(panel);
-  panel.once('ready-to-show', () => (auto === true ? panel.showInactive() : panel.show()));
-  panel.on('closed', () => { panel = null; });
-  panel.loadFile(path.join(__dirname, 'panel.html'));
+// 二维码面板直接盖在主窗口里，避免子窗口抢不到键盘焦点
+const center = () => { const [w, h] = win.getContentSize(); panel?.setBounds({ x: Math.round((w - 400) / 2), y: Math.max(0, Math.round((h - 580) / 2)), width: 400, height: Math.min(580, h) }); };
+function closePanel() {
+  if (!panel) return;
+  const v = panel;
+  panel = null;
+  win.contentView.removeChildView(v);
+  v.webContents.close();
+  win.webContents.focus();
 }
+function togglePanel(auto) {
+  if (panel) return closePanel();
+  panel = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  panel.setBorderRadius?.(20);
+  keys(panel);
+  win.contentView.addChildView(panel);
+  center();
+  panel.webContents.loadFile(path.join(__dirname, 'panel.html'));
+  if (auto !== true) panel.webContents.focus();
+}
+function go(url) {
+  if (!/^https?:|^file:/.test(url)) return;
+  current = url;
+  closePanel();
+  showTV();
+  win.loadURL(url).catch(() => {});
+}
+function command(k) {
+  const h = win.webContents.navigationHistory;
+  if (k === 'back' && h.canGoBack()) h.goBack();
+  if (k === 'reload') win.webContents.reload();
+  if (k === 'play') win.webContents.executeJavaScript(`(()=>{const v=[...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth-a.clientWidth)[0];if(!v)return;window.__tvPaused=!v.paused;v.paused?v.play():v.pause()})()`, true).catch(() => {});
+}
+
 function setPaused(p) {
   win.webContents.setAudioMuted(p);
   win.webContents.executeJavaScript(`window.__tvPaused=${p};document.querySelectorAll('video,audio').forEach((v)=>${p}?v.pause():v.play().catch(()=>{}))`).catch(() => {});
 }
 function hideTV() {
   hidden = true;
-  panel?.close();
+  closePanel();
   setPaused(true);
   win.minimize();
   globalShortcut.register('Escape', showTV); // 最小化期间再按 Esc 恢复
@@ -113,22 +141,30 @@ else {
     win = new BrowserWindow({ fullscreen: true, backgroundColor: '#fff', autoHideMenuBar: true });
     win.removeMenu();
     splash();
-    server = await remote.start({ input, onShow: showTV, onText: (s) => { clipboard.writeText(s); input.key('paste'); } });
+    server = await remote.start({ input, onShow: showTV, sites, onGo: go, onCmd: command, onText: (s) => { clipboard.writeText(s); input.key('paste'); } });
     powerSaveBlocker.start('prevent-display-sleep');
     keys(win);
     win.on('restore', resume);
+    win.on('resize', center);
+    win.on('focus', () => (panel || win).webContents.focus());
+    // 第三方网站一律不给摄像头、定位、通知等权限
+    win.webContents.session.setPermissionRequestHandler((_w, p, cb) => cb(p === 'fullscreen'));
     // 网页弹窗一律不打开
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.webContents.on('dom-ready', () => win.webContents.executeJavaScript(FILL).catch(() => {}));
-    win.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) setTimeout(() => win.loadURL(URL_TV), 5000); });
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      // 电视频道拦掉弹窗；其他网站的新页面在本窗口打开，手机点“返回”可退回
+      if (!current.includes('cctv.com') && /^https?:/.test(url)) win.loadURL(url).catch(() => {});
+      return { action: 'deny' };
+    });
+    win.webContents.on('dom-ready', () => win.webContents.executeJavaScript(/cctv\.com|mock\.html/.test(win.webContents.getURL()) ? FILL : '0').catch(() => {}));
+    win.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) setTimeout(() => win.loadURL(current), 5000); });
     win.loadURL(URL_TV).catch(() => {});
-    if (process.env.SMOKE) require('../test/smoke')(win, () => panel, showTV);
+    if (process.env.SMOKE) require('../test/smoke')(win, () => panel, showTV, go);
     // 首次没有放行规则时，弹一次系统授权
     else firewall.exists(server.port).then((ok) => ok || firewall.allow(server.port));
     autoTimer = setTimeout(() => {
       if (panel || hidden || win.isMinimized()) return;
       togglePanel(true);
-      autoTimer = setTimeout(() => panel?.close(), T.keep);
+      autoTimer = setTimeout(() => closePanel(), T.keep);
     }, T.show);
   });
 }

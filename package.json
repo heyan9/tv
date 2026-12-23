@@ -5,7 +5,7 @@
  "scripts": {
   "start": "electron .",
   "test": "node --test test/unit.test.js",
- "dist": "electron-builder --win --x64 --publish never"
+  "dist": "electron-builder --win --x64 --publish never"
  },
  "dependencies": {
   "koffi": "3.5.1",

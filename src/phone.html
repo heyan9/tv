@@ -1,31 +1,42 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>电视遥控</title>
 <style>
-body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:8px;box-sizing:border-box;background:#fff;color:#121212;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
-#pad{flex:1;min-height:140px;background:#f0f6ff;border-radius:16px;border-radius:16px;touch-action:none;display:grid;place-items:center;text-align:center;color:#1772f6}
-div.r{display:flex;gap:8px}button,textarea{flex:1;min-width:0;padding:13px 4px;border:0;border-radius:10px;font:inherit}button{background:#1772f6;color:#fff;touch-action:manipulation}
-textarea{background:#f6f6f6;border:1px solid #ddd;resize:none}#s{color:#8590a6}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:12px;padding:14px;box-sizing:border-box;background:#f6f7f9;color:#121212;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+select,input,button{font:inherit;border:0;border-radius:14px;padding:13px;min-width:0}
+select{background:#1772f6;color:#fff;font-size:18px;font-weight:600;text-align:center}
+input,button{background:#fff;box-shadow:0 1px 4px #0001}button{color:#1772f6;touch-action:manipulation}button:active{background:#e3efff}
+.r{display:flex;gap:10px}.r>*{flex:1}.r>.s{flex:0 0 76px}
+#pad{flex:1;min-height:150px;background:#fff;border-radius:22px;box-shadow:0 2px 10px #1772f61a;touch-action:none;display:grid;place-items:center;color:#9aa4b5;font-size:14px}
+summary{text-align:center;color:#1772f6;padding:4px}details .r{margin-top:10px}#s{text-align:center;color:#8590a6;font-size:12px}
 </style>
-<div id="s">连接中…</div>
-<div class="r"><textarea id="t" rows="2" placeholder="先点一下电脑上的输入框，再在这里打字"></textarea><button id="send" style="flex:0 0 76px">发送</button></div>
-<div id="pad">单指移动，轻点单击<br>双指滑动滚屏，轻点右键</div>
-<div class="r"><button data-b="left">左键（可按住拖动）</button><button data-b="right">右键</button></div>
-<div class="r"><button data-k="enter">回车</button><button data-k="back">删除</button><button data-k="esc">Esc</button><button data-k="space">空格</button></div>
-<div class="r"><button data-k="voldown">音量−</button><button data-k="mute">静音</button><button data-k="volup">音量+</button></div>
+<select id="ch"><option value="">换台 / 选网站</option></select>
+<div id="pad">滑动移动，轻点单击，双指滚屏</div>
+<div class="r"><button data-c="back">返回</button><button data-c="play">播放/暂停</button><button data-k="voldown">音量−</button><button data-k="volup">音量+</button></div>
+<div class="r"><input id="t" placeholder="打字发到电脑"><button id="send" class="s">发送</button></div>
+<details><summary>更多按键</summary>
+<div class="r"><button data-b="left">左键（按住拖动）</button><button data-b="right">右键</button></div>
+<div class="r"><button data-k="enter">回车</button><button data-k="back">删除</button><button data-k="mute">静音</button><button data-c="reload">刷新</button></div>
 <div class="r"><button data-k="desktop">显示桌面</button><button id="show">回到电视</button></div>
+<div class="r"><input id="u" placeholder="输入网址"><button id="open" class="s">打开</button></div>
+</details>
+<div id="s">连接中…</div>
 <script>
-const $=q=>document.querySelector(q);let ws;
+const $=q=>document.querySelector(q),all=(q,f)=>document.querySelectorAll(q).forEach(f);let ws;
 function connect(){ws=new WebSocket(`ws://${location.host}/${location.search}`);
 ws.onopen=()=>$('#s').textContent='已连接';
-ws.onclose=()=>{$('#s').textContent='已断开，正在重连。一直连不上请重新扫码';setTimeout(connect,1500)}}
+ws.onmessage=e=>{$('#ch').length=1;JSON.parse(e.data).sites.forEach((n,i)=>$('#ch').add(new Option(n,i)))};
+ws.onclose=()=>{$('#s').textContent='已断开，一直连不上请重新扫码';setTimeout(connect,1500)}}
 connect();
 const send=m=>ws.readyState===1&&ws.send(JSON.stringify(m));
+$('#ch').onchange=e=>{send({a:'site',i:+e.target.value});e.target.value=''};
 const pts=new Map();let moved=0,max=0,t0=0,scroll=0;const pad=$('#pad');
 pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);if(!pts.size){moved=max=0;t0=Date.now()}pts.set(e.pointerId,[e.clientX,e.clientY]);max=Math.max(max,pts.size)};
 pad.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
 if(max===1)send({a:'move',x:dx*1.8,y:dy*1.8});else{scroll+=dy*3/pts.size;if(Math.abs(scroll)>=30){send({a:'wheel',d:scroll});scroll=0}}};
 pad.onpointerup=pad.onpointercancel=e=>{pts.delete(e.pointerId);if(!pts.size&&e.type==='pointerup'&&moved<10&&Date.now()-t0<300){const b=max>1?'right':'left';send({a:'down',b});send({a:'up',b})}};
-document.querySelectorAll('[data-b]').forEach(el=>{const b=el.dataset.b;el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);send({a:'down',b})};el.onpointerup=el.onpointercancel=()=>send({a:'up',b})});
-document.querySelectorAll('[data-k]').forEach(el=>el.onclick=()=>send({a:'key',k:el.dataset.k}));
+all('[data-b]',el=>{const b=el.dataset.b;el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);send({a:'down',b})};el.onpointerup=el.onpointercancel=()=>send({a:'up',b})});
+all('[data-k]',el=>el.onclick=()=>send({a:'key',k:el.dataset.k}));
+all('[data-c]',el=>el.onclick=()=>send({a:'cmd',k:el.dataset.c}));
 $('#send').onclick=()=>{if($('#t').value){send({a:'text',s:$('#t').value});$('#t').value=''}};
+$('#open').onclick=()=>{let s=$('#u').value.trim();if(s)send({a:'url',s:/^https?:/i.test(s)?s:'https://'+s})};
 $('#show').onclick=()=>send({a:'show'});
 </script>
