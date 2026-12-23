@@ -1,10 +1,11 @@
 <!doctype html><meta charset="utf-8">
-<style>body{margin:0;background:#10233f;color:#fff;font:15px system-ui,"Microsoft YaHei",sans-serif;text-align:center;padding:18px}img{width:280px;border-radius:8px}select{max-width:100%}p{margin:10px 0;color:#b8c8e6}label{color:#fff}</style>
+<style>body{margin:0;background:#fff;color:#121212;border:1px solid #ddd;border-radius:20px;height:100vh;box-sizing:border-box;overflow:hidden;font:15px system-ui,"Microsoft YaHei",sans-serif;text-align:center;padding:18px}img{width:280px;border-radius:8px}select{max-width:100%}p{margin:10px 0;color:#8590a6}label{color:#121212}input{accent-color:#1772f6}select,button{font:inherit;border-radius:8px;padding:7px 14px}select{border:1px solid #ddd}button{border:0;background:#1772f6;color:#fff}</style>
 <p>手机和电脑连同一个 Wi‑Fi，扫码遥控</p><img id="q" alt="二维码"><p><select id="ip"></select></p>
-<p><label><input type="checkbox" id="auto"> 开机自动启动</label></p><p>空格关闭本窗口，Esc 最小化</p>
+<p><label><input type="checkbox" id="auto"> 开机自动启动</label></p><p><button id="fw">手机打不开？放行防火墙</button></p><p>空格关闭本窗口，Esc 最小化</p>
 <script>
 const $=q=>document.querySelector(q);
 api.info().then(i=>{i.list.forEach(x=>$('#ip').add(new Option(x.name+'  '+x.ip,x.qr)));$('#q').src=i.list[0]?.qr||'';if(!i.list.length)$('#ip').replaceWith('没有找到局域网连接');$('#auto').checked=i.auto});
 $('#ip').onchange=e=>$('#q').src=e.target.value;
 $('#auto').onchange=async e=>e.target.checked=await api.setAuto(e.target.checked);
+$('#fw').onclick=async e=>e.target.textContent=await api.firewall()?'已放行，请重新扫码':'没有成功，请再点一次并选“是”';
 </script>

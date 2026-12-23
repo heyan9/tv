@@ -1,13 +1,14 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>电视遥控</title>
 <style>
-body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:8px;box-sizing:border-box;background:#10233f;color:#fff;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
-#pad{flex:1;border:2px dashed #5d7bab;border-radius:16px;touch-action:none;display:grid;place-items:center;text-align:center;color:#9fb4d8}
-div.r{display:flex;gap:8px}button,input{flex:1;min-width:0;padding:13px 4px;border:0;border-radius:10px;font:inherit}button{background:#284776;color:#fff;touch-action:manipulation}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:8px;box-sizing:border-box;background:#fff;color:#121212;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#pad{flex:1;min-height:140px;background:#f0f6ff;border-radius:16px;border-radius:16px;touch-action:none;display:grid;place-items:center;text-align:center;color:#1772f6}
+div.r{display:flex;gap:8px}button,textarea{flex:1;min-width:0;padding:13px 4px;border:0;border-radius:10px;font:inherit}button{background:#1772f6;color:#fff;touch-action:manipulation}
+textarea{background:#f6f6f6;border:1px solid #ddd;resize:none}#s{color:#8590a6}
 </style>
 <div id="s">连接中…</div>
+<div class="r"><textarea id="t" rows="2" placeholder="先点一下电脑上的输入框，再在这里打字"></textarea><button id="send" style="flex:0 0 76px">发送</button></div>
 <div id="pad">单指移动，轻点单击<br>双指滑动滚屏，轻点右键</div>
 <div class="r"><button data-b="left">左键（可按住拖动）</button><button data-b="right">右键</button></div>
-<div class="r"><input id="t" placeholder="输入文字"><button id="send" style="flex:0 0 80px">发送</button></div>
 <div class="r"><button data-k="enter">回车</button><button data-k="back">删除</button><button data-k="esc">Esc</button><button data-k="space">空格</button></div>
 <div class="r"><button data-k="voldown">音量−</button><button data-k="mute">静音</button><button data-k="volup">音量+</button></div>
 <div class="r"><button data-k="desktop">显示桌面</button><button id="show">回到电视</button></div>

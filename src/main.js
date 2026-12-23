@@ -1,13 +1,15 @@
-const { app, BrowserWindow, ipcMain, clipboard, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, WebContentsView, globalShortcut, ipcMain, clipboard, powerSaveBlocker } = require('electron');
 const os = require('os');
 const path = require('path');
 const QRCode = require('qrcode');
 const remote = require('./remote');
+const firewall = require('./firewall');
 
 const URL_TV = process.env.TV_URL || 'https://tv.cctv.com/live/cctv13/';
 const input = require('./input').create();
 const loginOpts = { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: [] };
-let win, panel, server;
+let win, panel, server, autoTimer, hidden = false;
+const T = process.env.SMOKE ? { show: 6000, keep: 3000 } : { show: 60000, keep: 30000 };
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -16,7 +18,7 @@ const FILL = `setInterval(() => {
   const area = (e) => e.clientWidth * e.clientHeight;
   const v = [...document.querySelectorAll('video,canvas')].filter((e) => area(e) > 40000).sort((a, b) => area(b) - area(a))[0];
   if (!v) return;
-  v.paused && v.play?.().catch(() => {});
+  if (!window.__tvPaused) v.paused && v.play?.().catch(() => {});
   if (document.querySelector('[data-tvfill]')) return;
   const box = document.getElementById('player') || v.parentElement;
   box.setAttribute('data-tvfill', '');
@@ -39,25 +41,65 @@ function keys(w) {
     if (k.code !== 'Space' && k.key !== 'Escape') return;
     e.preventDefault();
     if (k.type !== 'keyDown' || k.isAutoRepeat) return;
-    if (k.key === 'Escape') { panel?.close(); win.minimize(); } else togglePanel();
+    clearTimeout(autoTimer);
+    if (k.key === 'Escape') hideTV(); else togglePanel();
   });
 }
-function togglePanel() {
+function togglePanel(auto) {
   if (panel) return panel.close();
-  panel = new BrowserWindow({ parent: win, width: 400, height: 540, frame: false, resizable: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+  panel = new BrowserWindow({ parent: win, width: 400, height: 580, show: false, frame: false, transparent: true, resizable: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.js') } });
   keys(panel);
+  panel.once('ready-to-show', () => (auto === true ? panel.showInactive() : panel.show()));
   panel.on('closed', () => { panel = null; });
   panel.loadFile(path.join(__dirname, 'panel.html'));
+}
+function setPaused(p) {
+  win.webContents.setAudioMuted(p);
+  win.webContents.executeJavaScript(`window.__tvPaused=${p};document.querySelectorAll('video,audio').forEach((v)=>${p}?v.pause():v.play().catch(()=>{}))`).catch(() => {});
+}
+function hideTV() {
+  hidden = true;
+  panel?.close();
+  setPaused(true);
+  win.minimize();
+  globalShortcut.register('Escape', showTV); // 最小化期间再按 Esc 恢复
+}
+function resume() {
+  if (!hidden) return;
+  hidden = false;
+  globalShortcut.unregister('Escape');
+  setPaused(false);
 }
 function showTV() {
   if (win.isMinimized()) win.restore();
   win.show(); win.setFullScreen(true); win.focus();
+  resume();
+}
+// 加载画面：视频开始播放（或最多 20 秒）后移除
+function splash() {
+  const view = new WebContentsView();
+  const fit = () => { const [width, height] = win.getContentSize(); view.setBounds({ x: 0, y: 0, width, height }); };
+  win.contentView.addChildView(view);
+  win.on('resize', fit); fit();
+  view.webContents.loadFile(path.join(__dirname, 'loading.html'));
+  keys(view);
+  const start = Date.now();
+  const timer = setInterval(async () => {
+    const ok = await win.webContents.executeJavaScript(`[...document.querySelectorAll('video')].some((v)=>v.currentTime>0)||!!document.querySelector('[data-tvfill] canvas')`).catch(() => false);
+    if (!ok && Date.now() - start < 20000) return;
+    clearInterval(timer);
+    win.removeListener('resize', fit);
+    win.contentView.removeChildView(view);
+    view.webContents.close();
+    if (!panel) win.webContents.focus();
+  }, 500);
 }
 
 ipcMain.handle('info', async () => ({
   auto: app.getLoginItemSettings(loginOpts).openAtLogin,
   list: await Promise.all(lanIPs().map(async (x) => ({ ...x, qr: await QRCode.toDataURL(`http://${x.ip}:${server.port}/?t=${server.token}`, { width: 560 }) }))),
 }));
+ipcMain.handle('firewall', () => firewall.allow(server.port));
 ipcMain.handle('auto', (_e, v) => {
   app.setLoginItemSettings({ ...loginOpts, openAtLogin: !!v });
   return app.getLoginItemSettings(loginOpts).openAtLogin;
@@ -68,16 +110,25 @@ else {
   app.on('second-instance', showTV);
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
+    win = new BrowserWindow({ fullscreen: true, backgroundColor: '#fff', autoHideMenuBar: true });
+    win.removeMenu();
+    splash();
     server = await remote.start({ input, onShow: showTV, onText: (s) => { clipboard.writeText(s); input.key('paste'); } });
     powerSaveBlocker.start('prevent-display-sleep');
-    win = new BrowserWindow({ fullscreen: true, backgroundColor: '#000', autoHideMenuBar: true });
-    win.removeMenu();
     keys(win);
+    win.on('restore', resume);
     // 网页弹窗一律不打开
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('dom-ready', () => win.webContents.executeJavaScript(FILL).catch(() => {}));
     win.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) setTimeout(() => win.loadURL(URL_TV), 5000); });
     win.loadURL(URL_TV).catch(() => {});
-    if (process.env.SMOKE) require('../test/smoke')(win, () => panel);
+    if (process.env.SMOKE) require('../test/smoke')(win, () => panel, showTV);
+    // 首次没有放行规则时，弹一次系统授权
+    else firewall.exists(server.port).then((ok) => ok || firewall.allow(server.port));
+    autoTimer = setTimeout(() => {
+      if (panel || hidden || win.isMinimized()) return;
+      togglePanel(true);
+      autoTimer = setTimeout(() => panel?.close(), T.keep);
+    }, T.show);
   });
 }
