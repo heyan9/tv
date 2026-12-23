@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8">
+<style>body{margin:0;background:#10233f;color:#fff;font:15px system-ui,"Microsoft YaHei",sans-serif;text-align:center;padding:18px}img{width:280px;border-radius:8px}select{max-width:100%}p{margin:10px 0;color:#b8c8e6}label{color:#fff}</style>
+<p>手机和电脑连同一个 Wi‑Fi，扫码遥控</p><img id="q" alt="二维码"><p><select id="ip"></select></p>
+<p><label><input type="checkbox" id="auto"> 开机自动启动</label></p><p>空格关闭本窗口，Esc 最小化</p>
+<script>
+const $=q=>document.querySelector(q);
+api.info().then(i=>{i.list.forEach(x=>$('#ip').add(new Option(x.name+'  '+x.ip,x.qr)));$('#q').src=i.list[0]?.qr||'';if(!i.list.length)$('#ip').replaceWith('没有找到局域网连接');$('#auto').checked=i.auto});
+$('#ip').onchange=e=>$('#q').src=e.target.value;
+$('#auto').onchange=async e=>e.target.checked=await api.setAuto(e.target.checked);
+</script>

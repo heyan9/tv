@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>电视遥控</title>
+<style>
+body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:8px;box-sizing:border-box;background:#10233f;color:#fff;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#pad{flex:1;border:2px dashed #5d7bab;border-radius:16px;touch-action:none;display:grid;place-items:center;text-align:center;color:#9fb4d8}
+div.r{display:flex;gap:8px}button,input{flex:1;min-width:0;padding:13px 4px;border:0;border-radius:10px;font:inherit}button{background:#284776;color:#fff;touch-action:manipulation}
+</style>
+<div id="s">连接中…</div>
+<div id="pad">单指移动，轻点单击<br>双指滑动滚屏，轻点右键</div>
+<div class="r"><button data-b="left">左键（可按住拖动）</button><button data-b="right">右键</button></div>
+<div class="r"><input id="t" placeholder="输入文字"><button id="send" style="flex:0 0 80px">发送</button></div>
+<div class="r"><button data-k="enter">回车</button><button data-k="back">删除</button><button data-k="esc">Esc</button><button data-k="space">空格</button></div>
+<div class="r"><button data-k="voldown">音量−</button><button data-k="mute">静音</button><button data-k="volup">音量+</button></div>
+<div class="r"><button data-k="desktop">显示桌面</button><button id="show">回到电视</button></div>
+<script>
+const $=q=>document.querySelector(q);let ws;
+function connect(){ws=new WebSocket(`ws://${location.host}/${location.search}`);
+ws.onopen=()=>$('#s').textContent='已连接';
+ws.onclose=()=>{$('#s').textContent='已断开，正在重连。一直连不上请重新扫码';setTimeout(connect,1500)}}
+connect();
+const send=m=>ws.readyState===1&&ws.send(JSON.stringify(m));
+const pts=new Map();let moved=0,max=0,t0=0,scroll=0;const pad=$('#pad');
+pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);if(!pts.size){moved=max=0;t0=Date.now()}pts.set(e.pointerId,[e.clientX,e.clientY]);max=Math.max(max,pts.size)};
+pad.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+if(max===1)send({a:'move',x:dx*1.8,y:dy*1.8});else{scroll+=dy*3/pts.size;if(Math.abs(scroll)>=30){send({a:'wheel',d:scroll});scroll=0}}};
+pad.onpointerup=pad.onpointercancel=e=>{pts.delete(e.pointerId);if(!pts.size&&e.type==='pointerup'&&moved<10&&Date.now()-t0<300){const b=max>1?'right':'left';send({a:'down',b});send({a:'up',b})}};
+document.querySelectorAll('[data-b]').forEach(el=>{const b=el.dataset.b;el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);send({a:'down',b})};el.onpointerup=el.onpointercancel=()=>send({a:'up',b})});
+document.querySelectorAll('[data-k]').forEach(el=>el.onclick=()=>send({a:'key',k:el.dataset.k}));
+$('#send').onclick=()=>{if($('#t').value){send({a:'text',s:$('#t').value});$('#t').value=''}};
+$('#show').onclick=()=>send({a:'show'});
+</script>
